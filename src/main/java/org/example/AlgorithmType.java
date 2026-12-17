@@ -1,5 +1,4 @@
 package org.example;
-
 import java.awt.Color;
 
 public enum AlgorithmType {
@@ -7,7 +6,7 @@ public enum AlgorithmType {
             "Bubble Sort",
             "BUBBLE",
             "Compares neighbors (j and j+1), bubbling the largest to the end.",
-            "Effect: +5 pts on every swap.",
+            "Power: Swap streak (+5 to +25 pts) + bubble pop.",
             "O(n^2)",
             new Color(0, 188, 212),
             new Color(12, 42, 52)
@@ -16,7 +15,7 @@ public enum AlgorithmType {
             "Selection Sort",
             "SELECTION",
             "Scans for the minimum and places it at the start of each pass.",
-            "Effect: Freezes ghosts 0.35s when placing a minimum.",
+            "Power: New min +5 pts; placing min freezes 0.65s.",
             "O(n^2)",
             new Color(255, 160, 0),
             new Color(52, 34, 8)
@@ -25,7 +24,7 @@ public enum AlgorithmType {
             "Insertion Sort",
             "INSERTION",
             "Picks each key and slides it into the already sorted section.",
-            "Effect: +18% speed boost for Pac-Man in this room.",
+            "Power: Shift = +30% speed (1.8s); key fit = +15.",
             "O(n^2)",
             new Color(0, 200, 83),
             new Color(10, 44, 24)
@@ -34,7 +33,7 @@ public enum AlgorithmType {
             "Shell Sort (Gap)",
             "SHELL",
             "Sorts with gaps halved each pass (n/2, n/4, ..., 1).",
-            "Effect: Purple wave slows ghosts (when gap > 1).",
+            "Power: Gap>1 slows ghosts; gap shrink = +30 pts.",
             "~O(n^1.3)",
             new Color(186, 104, 200),
             new Color(40, 18, 50)

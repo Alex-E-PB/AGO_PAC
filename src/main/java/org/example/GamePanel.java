@@ -1,5 +1,4 @@
 package org.example;
-
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Arc2D;
@@ -11,7 +10,7 @@ import javax.swing.Timer;
 
 /**
  * Main game engine: 60 FPS loop, collisions, live algorithm HUD banner
- * with real-time bar chart, unlockable key, and 4 progressive levels.
+ * with real-time bar chart, algorithm-driven powers, unlockable key, and 4 progressive levels.
  */
 public class GamePanel extends JPanel implements ActionListener, KeyListener {
     private enum GameState { START, PLAYING, PAUSED, LEVEL_CLEARED, GAME_OVER, VICTORY }
@@ -41,6 +40,11 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
     private long freezeGhostsUntil = 0;
     private long slowGhostsUntil = 0;
     private long shellPulseUntil = 0;
+    private int bubbleStreak = 0;
+    private long bubblePulseUntil = 0;
+    private long selectionPingUntil = 0;
+    private long insertionBoostUntil = 0;
+    private int shellPulseGap = 0;
 
     private String floatingBanner = "";
     private Color floatingBannerColor = Color.WHITE;
@@ -111,6 +115,11 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
         freezeGhostsUntil = 0;
         slowGhostsUntil = 0;
         shellPulseUntil = 0;
+        bubbleStreak = 0;
+        bubblePulseUntil = 0;
+        selectionPingUntil = 0;
+        insertionBoostUntil = 0;
+        shellPulseGap = 0;
         showBanner("LEVEL " + level + ": " + config.label.toUpperCase(), Color.YELLOW, 2000);
     }
 
@@ -152,10 +161,10 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
             activeRoom = newRoom;
         }
 
-        // Pac-Man speed (+18% boost inside the Insertion Sort room)
+        // Pac-Man speed (+30% boost earned from Insertion Sort shifts)
         double pacSpeed = config.pacmanSpeed;
-        if (activeRoom == AlgorithmType.INSERTION_SORT) {
-            pacSpeed *= 1.18;
+        if (now < insertionBoostUntil) {
+            pacSpeed *= 1.30;
         }
         pacman.update(dt, map, pacSpeed);
 
@@ -191,7 +200,7 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
         if (now < freezeGhostsUntil) {
             ghostSpeed = 0;
         } else if (now < slowGhostsUntil) {
-            ghostSpeed *= 0.55;
+            ghostSpeed *= 0.50;
         }
 
         for (Ghost g : ghosts) {
@@ -237,21 +246,70 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
         AlgorithmRoom room = rooms.get(type);
         if (room == null) return;
 
+        SortingAlgorithm alg = room.getAlgorithm();
         boolean wasCompleted = room.isCompleted();
+
+        // Snapshot algorithm state BEFORE executing this pellet's step(s)
+        int prevComps = alg.getComparisons();
+        int prevMin = (alg instanceof SelectionSort) ? ((SelectionSort) alg).getMinIdx() : -1;
+        int prevSorted = (alg instanceof SelectionSort) ? ((SelectionSort) alg).getSortedLimit() : -1;
+        boolean prevWasInserting = (alg instanceof InsertionSort) && ((InsertionSort) alg).isInserting();
+        int prevKey = (alg instanceof InsertionSort) ? ((InsertionSort) alg).getKey() : -1;
+        int prevInsSorted = (alg instanceof InsertionSort) ? ((InsertionSort) alg).getSortedLimit() : -1;
+        int prevGap = (alg instanceof ShellSort) ? ((ShellSort) alg).getGap() : 0;
+
         int swapsDone = room.recordPelletEaten(config.stepsPerPellet);
 
-        // Unique gameplay effects triggered on swaps
-        if (swapsDone > 0) {
-            if (type == AlgorithmType.BUBBLE_SORT) {
+        // Distinctive gameplay powers driven directly by each algorithm's real step
+        if (type == AlgorithmType.BUBBLE_SORT) {
+            if (swapsDone > 0) {
+                bubbleStreak = Math.min(5, bubbleStreak + 1);
+                int bonus = bubbleStreak * 5;
+                score += bonus;
+                bubblePulseUntil = now + 450;
+                showBanner("BUBBLE SWAP x" + bubbleStreak + "! +" + bonus + " pts",
+                        type.borderColor, 900);
+            } else if (!wasCompleted && alg.getComparisons() > prevComps) {
+                bubbleStreak = 0;
+            }
+        } else if (type == AlgorithmType.SELECTION_SORT) {
+            SelectionSort sel = (SelectionSort) alg;
+            if (swapsDone > 0) {
+                freezeGhostsUntil = now + 650;
+                showBanner("SELECTION MIN PLACED! Ghosts frozen 0.65s",
+                        type.borderColor, 1100);
+            } else if (!sel.isCompleted() && sel.getSortedLimit() == prevSorted
+                    && sel.getComparisons() > prevComps && sel.getMinIdx() != prevMin) {
                 score += 5;
-            } else if (type == AlgorithmType.SELECTION_SORT) {
-                freezeGhostsUntil = now + 350;
-            } else if (type == AlgorithmType.SHELL_SORT) {
-                ShellSort shell = (ShellSort) room.getAlgorithm();
-                if (shell.getGap() > 1) {
-                    slowGhostsUntil = now + 700;
-                    shellPulseUntil = now + 500;
-                }
+                selectionPingUntil = now + 450;
+                showBanner("NEW MIN FOUND: " + sel.getArray()[sel.getMinIdx()] + " (+5)",
+                        new Color(255, 238, 88), 900);
+            }
+        } else if (type == AlgorithmType.INSERTION_SORT) {
+            InsertionSort ins = (InsertionSort) alg;
+            if (swapsDone > 0) {
+                insertionBoostUntil = now + 1800;
+                showBanner("INSERTION SHIFT! Speed +30% (1.8s)",
+                        type.borderColor, 1100);
+            } else if (!wasCompleted && ins.getSortedLimit() > prevInsSorted) {
+                int placedKey = prevWasInserting ? prevKey : ins.getKey();
+                score += 15;
+                showBanner("KEY " + placedKey + " INSERTED! +15 pts",
+                        new Color(129, 230, 134), 1000);
+            }
+        } else if (type == AlgorithmType.SHELL_SORT) {
+            ShellSort shell = (ShellSort) alg;
+            int newGap = shell.getGap();
+            if (swapsDone > 0 && prevGap > 1) {
+                shellPulseGap = (newGap > 1) ? newGap : prevGap;
+                slowGhostsUntil = now + 900;
+                shellPulseUntil = now + 550;
+                showBanner("SHELL WAVE (Gap " + shellPulseGap + ")! Ghosts slowed",
+                        type.borderColor, 1100);
+            } else if (!shell.isCompleted() && newGap < prevGap && newGap > 0) {
+                score += 30;
+                showBanner("GAP SHRUNK: " + prevGap + " -> " + newGap + " (+30 pts)",
+                        new Color(224, 150, 255), 1100);
             }
         }
 
@@ -551,11 +609,39 @@ public class GamePanel extends JPanel implements ActionListener, KeyListener {
         int py = HUD_H + (int) Math.round(pacman.getY());
         int tile = MazeMap.TILE;
 
-        // Purple pulse wave triggered by Shell Sort gap swaps
+        // Cyan bubble pop (Bubble Sort swap)
+        if (now < bubblePulseUntil) {
+            double prog = 1.0 - (bubblePulseUntil - now) / 450.0;
+            int rad = (int) (16 + prog * 28);
+            g2.setColor(new Color(0, 188, 212, (int) ((1.0 - prog) * 185)));
+            g2.setStroke(new BasicStroke(2.5f));
+            g2.drawOval(px + tile / 2 - rad, py + tile / 2 - rad, rad * 2, rad * 2);
+        }
+
+        // Amber radar ping (Selection Sort new minimum found)
+        if (now < selectionPingUntil) {
+            double prog = 1.0 - (selectionPingUntil - now) / 450.0;
+            int rad = (int) (14 + prog * 34);
+            g2.setColor(new Color(255, 238, 88, (int) ((1.0 - prog) * 200)));
+            g2.setStroke(new BasicStroke(2f));
+            g2.drawOval(px + tile / 2 - rad, py + tile / 2 - rad, rad * 2, rad * 2);
+        }
+
+        // Green speed aura (Insertion Sort earned speed boost)
+        if (now < insertionBoostUntil) {
+            double pulse = 0.5 + 0.5 * Math.sin(now / 70.0);
+            int rad = (int) (19 + pulse * 5);
+            g2.setColor(new Color(0, 230, 118, 175));
+            g2.setStroke(new BasicStroke(2.5f));
+            g2.drawOval(px + tile / 2 - rad, py + tile / 2 - rad, rad * 2, rad * 2);
+        }
+
+        // Purple pulse wave (Shell Sort gap > 1 shift; radius scales with gap)
         if (now < shellPulseUntil) {
-            double prog = 1.0 - (shellPulseUntil - now) / 500.0;
-            int rad = (int) (18 + prog * 46);
-            g2.setColor(new Color(206, 147, 216, (int) ((1.0 - prog) * 190)));
+            double prog = 1.0 - (shellPulseUntil - now) / 550.0;
+            int maxExpand = 22 + shellPulseGap * 16;
+            int rad = (int) (18 + prog * maxExpand);
+            g2.setColor(new Color(206, 147, 216, (int) ((1.0 - prog) * 195)));
             g2.setStroke(new BasicStroke(3f));
             g2.drawOval(px + tile / 2 - rad, py + tile / 2 - rad, rad * 2, rad * 2);
         }
